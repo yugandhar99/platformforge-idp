@@ -14,3 +14,9 @@ __pycache__/
 artifacts/
 .terraform/
 *.tfstate*
+
+# Local Stage 2 state and credentials
+.platformforge/
+*.tfvars
+*.tfvars.json
+*.tfplan
