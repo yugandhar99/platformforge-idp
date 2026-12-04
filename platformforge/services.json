@@ -1,0 +1,16 @@
+[
+  {
+    "slug": "inventory-api",
+    "name": "Inventory API",
+    "owner": "commerce",
+    "description": "Example service for viewing stock availability.",
+    "lifecycle": "experimental"
+  },
+  {
+    "slug": "platform-catalog",
+    "name": "Platform Catalog",
+    "owner": "platform",
+    "description": "Example catalog for internal service ownership and discovery.",
+    "lifecycle": "active"
+  }
+]

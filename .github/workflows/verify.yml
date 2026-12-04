@@ -1,0 +1,58 @@
+name: Stage 1 verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '29 8 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Python tests and dependency scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.10'
+      - name: Scan pinned Python dependencies
+        run: |
+          scripts/install-trivy.sh "$RUNNER_TEMP/platformforge-bin"
+          "$RUNNER_TEMP/platformforge-bin/trivy" fs --scanners vuln --pkg-types library --exit-code 1 --timeout 5m .
+      - name: Install and test
+        run: |
+          python -m pip --isolated install --require-hashes --only-binary=:all: -r requirements.txt
+          python -m pip check
+          python -m unittest discover -s tests -v
+
+  container:
+    name: Alpine runtime tests and image scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build default Alpine runtime image
+        id: build
+        run: docker build --pull --no-cache --tag platformforge:stage1 .
+      - name: Run Python tests in the runtime image
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD/tests,dst=/tests,readonly" \
+            platformforge:stage1 python -m unittest discover -s /tests -v
+      - name: Check container startup and readiness
+        run: scripts/smoke.sh platformforge:stage1
+      - name: Scan built runtime image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          scripts/install-trivy.sh "$RUNNER_TEMP/platformforge-bin"
+          "$RUNNER_TEMP/platformforge-bin/trivy" image --image-src docker --scanners vuln \
+            --severity HIGH,CRITICAL --exit-code 1 --timeout 5m platformforge:stage1

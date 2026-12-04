@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements.txt
+!platformforge/
+!platformforge/*.py
+!platformforge/services.json
