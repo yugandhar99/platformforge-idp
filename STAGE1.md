@@ -21,6 +21,6 @@ The complete Alpine report covers both OS and Python packages. It records image 
 
 ## Remaining verification
 
-All five Python unit tests passed in the workspace virtual environment. Docker socket access was denied in the promotion session, so the default-tag build, in-container unit tests, repeat smoke test, and repeat image scan could not be verified there. The earlier Ubuntu build, smoke test, and complete-image scan cover the same Dockerfile contents. The updated GitHub Actions workflow has yet to run. The [README](README.md#container-and-security-verification) has the commands to reproduce the checks.
+All five Python unit tests passed in the workspace virtual environment. Docker socket access was denied in the promotion session, so the default-tag build, in-container unit tests, repeat smoke test, and repeat image scan could not be verified there. The earlier Ubuntu build, smoke test, and complete-image scan cover the same Dockerfile contents. The final audit confirmed that the later main workflow passed all five jobs, including the default Alpine build, runtime tests, smoke test, and image scan. [Successful main run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47466805849) · [Reproduction commands](STAGE4.md#verification)
 
 The counts reflect the scanned amd64 image and the vulnerability database available on December 4. Alpine repository updates and new advisories can change the result. Record a fresh scan for any image digest submitted for release approval.

@@ -25,6 +25,8 @@ The JSON includes `"mode": "simulation"`. The same request and policy produce by
 
 ## Run a real Terraform preview
 
+The provider-backed preview remains unverified. The 12 passing mock plans exercise module policy without contacting a live Kubernetes API. A real preview requires provider schema discovery against the selected cluster.
+
 Use a trusted, single-context kubeconfig for an existing disposable kind cluster. Verify the context and API endpoint independently because the `kind-` prefix is a naming check. Use a dedicated read-only identity with the discovery access required by the provider. Keep the kubeconfig, credentials, and any Terraform state or output from real requests private. Start with an empty local Terraform state and an unused request namespace outside Stage 2 operator ownership. Use a clean environment without Kubernetes provider overrides, Terraform CLI argument overrides, or variable override files.
 
 ```bash
@@ -48,7 +50,7 @@ terraform -chdir=infra/terraform validate -no-color
 terraform -chdir=infra/terraform test -no-color
 ```
 
-The local Alpine build and readiness smoke check passed. All 30 Python tests passed both in the venv and in the runtime image. Terraform 1.17.2 passed formatting, backend-free initialization, and validation. All 12 mock-provider plan tests passed.
+During Stage 4, the local Alpine build and readiness smoke check passed, and all 30 Python tests passed in both the venv and runtime image. Terraform 1.17.2 passed formatting, backend-free initialization, and validation. All 12 mock-provider plan tests passed.
 
 ```bash
 docker build --pull --no-cache --tag platformforge:stage4-local .
@@ -83,4 +85,4 @@ artifacts/bin/trivy config --skip-check-update --exit-code 1 "$scan_dir/manifest
 
 Trivy 0.77.0 reported zero dependency vulnerabilities, zero detected secrets in the source scan, and zero HIGH or CRITICAL findings in the Alpine image. The embedded configuration checks found zero misconfigurations in Terraform or the 12 rendered Kubernetes manifests.
 
-The restricted runner blocked the Terraform plugin and asyncio event-loop sockets. Local validation and the full Python suite passed with those sockets enabled. Provider-backed cluster planning and hosted CI remain unverified. Stage 5 remains deferred.
+The restricted runner blocked the Terraform plugin and asyncio event-loop sockets. Local validation and the full Python suite passed with those sockets enabled. The [Stage 4 hosted run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47457606991) passed on `e5e2f18`. The final audit confirmed that all five jobs passed on `be86d11`, including Terraform validation and mock plans. It also confirmed 41 host Python tests and 12 mock plans locally. [Successful main run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47466805849) · [Stage 5 observability and release controls](STAGE5.md)

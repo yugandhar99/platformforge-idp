@@ -47,6 +47,8 @@ The default walkthrough uses loopback HTTP, synthetic fixtures, and temporary te
 
 ## Local observability walkthrough
 
+Use the monitoring stack only on a trusted loopback host because Grafana retains a HIGH OpenFGA finding. [Monitoring security record](deploy/observability/SECURITY.md)
+
 Start the [Stage 5 Compose stack](STAGE5.md#run-the-local-monitoring-stack), then run the labeled catalog traffic generator. Open the provisioned Grafana dashboard to see successful catalog requests, deliberate 422 responses, and API timing. The [outage drill](STAGE5.md#alert-drill-and-runbooks) stops only the Compose API and walks through pending, firing, and resolved alert states. It uses no cluster credentials.
 
 ## Optional live Kind walkthrough
@@ -55,7 +57,7 @@ Run the commands in the linked guides only with explicit authorization for the i
 
 1. Use [Stage 2 planning and provisioning](STAGE2.md#planning-provisioning-and-cleanup) to approve and apply a fresh `platform-catalog` development request with the bootstrap credential. Record the request and cluster identifiers privately.
 2. Follow the [Stage 3 live procedure](STAGE3.md#final-live-verification-on-a-disposable-cluster) to install the reviewed access plan for a dedicated user and check its allowed and denied Kubernetes actions. Use the scoped context and full reviewed commit ID to preview. Preview reads Kubernetes and writes a local audit event.
-3. With execution authorized, reconcile once and repeat. The completed Stage 3 Kind test observed `drift → applied → noop` and a pod cap change from 5 to 4. Check the audit result for the reviewed revision. Use the bootstrap context to remove temporary permissions and the test namespace, then confirm cleanup.
+3. With execution authorized, reconcile once and repeat. Expect `drift → applied → noop` and a pod cap change from 5 to 4. Check the audit result for the reviewed revision. Use the bootstrap context to remove temporary permissions and the test namespace, then confirm cleanup.
 4. Present the [provider-backed Terraform preview](STAGE4.md#run-a-real-terraform-preview) as a separate, unverified path. It needs explicit permission for cluster schema discovery even with refresh disabled. Use a separate unused namespace and local state. This walkthrough ends at preview.
 
-The [README evidence table](README.md#verification-evidence) records the completed checks.
+The earlier Kind walkthrough reported scoped allow/deny checks, the pod cap change, audit entries, and cleanup. The final audit independently repeated the simulated GitOps checks. It did not perform Kubernetes operations or independently verify live execution output. [Verification evidence](README.md#verification-evidence)

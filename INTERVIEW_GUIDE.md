@@ -8,7 +8,9 @@ The entry point is a FastAPI service. It validates a version-controlled service 
 
 The part I’d highlight is how I narrowed that Kubernetes access after provisioning. The lifecycle operator needs to create and delete namespaces and their resources. The GitOps reconciler uses a separate credential that can patch one named quota in one namespace. It loads the desired pod cap from the checked-out commit, checks the live resources for protected drift, then uses the quota UID and resource version to guard the write.
 
-In the live Kind test, the development request started with a five-pod cap. Preview found drift, execution changed it to four, and a second execution returned `noop`. We checked the scoped user's permissions, the audit trail, and cleanup. The project also has a deterministic offline simulator and Terraform mock plans for policy checks. The provider-backed Terraform preview remains unverified, and monitoring and release controls are deferred.
+The earlier Kind walkthrough reported that a scoped user passed permission checks and changed the development pod cap from five to four. The final audit independently repeated simulated reconciliation, including `drift → applied → noop`. Live Kubernetes authorization, the quota write, and cleanup still lack independently verified execution output. The audit confirmed 41 host Python tests, 12 Terraform mock plans, and five successful CI jobs. Provider-backed Terraform preview remains unverified.
+
+Stage 5 adds structured logs, Prometheus metrics and alert rules, a six-panel Grafana dashboard, and signed evidence for local release decisions. The audit verified all six panels, all four offline alert fixtures, and signed evidence for the local API image. A retained drill records a real API outage and recovery. Grafana retains one HIGH OpenFGA finding, CVE-2026-137181, so the monitoring demo stays on trusted localhost. [Stage 5 results](STAGE5.md#recorded-results)
 
 ## Design decisions and challenges
 
@@ -50,9 +52,9 @@ The reconciler checks namespace identity and protected controls, then issues a J
 
 The generated Role limits patch permission to the named ResourceQuota in the request namespace. Field restrictions live in the CLI. It merges only the managed hard quota keys and preserves unrelated keys. A user invoking Kubernetes directly can exercise their full object-level permissions.
 
-### 8. What did the live Kind test establish?
+### 8. What GitOps evidence would you present?
 
-A dedicated scoped user passed the tested allow and deny checks. Against an approved and provisioned development request, preview detected drift, execution reconciled the pod cap from five to four, and repeat execution returned `noop`. The check verified the actor and revision in audit events and removal of the temporary access and test namespace.
+The earlier Kind walkthrough reported allow/deny checks for the scoped user, a change from five pods to four, `drift → applied → noop`, audit entries, and cleanup. The final audit repeated the simulated checks and did not independently verify live execution output. I would demonstrate the repeatable simulated path and describe the Kind result as historically reported.
 
 ### 9. How do simulation, a Terraform mock plan, and a real preview differ?
 
@@ -60,6 +62,6 @@ Simulation renders deterministic manifests from a local request without cluster 
 
 ### 10. What would you address before relying on this in production?
 
-I would review identity and credential rotation, durable audit storage, and the cluster permission model. I would validate provider-backed planning separately and design operational monitoring and release controls. Stage 5 is deferred and covers metrics, structured logs, dashboards, alert testing, and approval tied to the scanned image digest.
+I would review identity and credential rotation, durable audit storage, and the cluster permission model. I would validate provider-backed planning, verify a Grafana build with the OpenFGA fix, and exercise alert delivery. The current release workflow verifies signed scan evidence for a specific local image ID and separates submission, approval, and release recording. The retained signed bundle establishes verification for the tested image. No release decision was recorded for that image. Registry enforcement and production rollout are outside the prototype.
 
 For demonstration commands and verification references, see the [demo](DEMO.md) and [README evidence table](README.md#verification-evidence).
