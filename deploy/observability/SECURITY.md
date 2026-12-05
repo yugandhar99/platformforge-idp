@@ -44,7 +44,7 @@ Grafana Labs listed 13.3.2 as the latest release. Its official Ubuntu variant re
 
 ## Release signature coverage
 
-The OpenSSL command-line verifier runs on the trusted local decision host. The Alpine HTTP runtime has no OpenSSL executable and skips the seven release-signature tests. The independent `release-signatures` GitHub Actions job explicitly requires the OpenSSL CLI and names the seven-test suite directly. Its local equivalent passed all seven, and the full host suite passed 41 tests. Hosted CI remains unverified. The verifier, runtime scan gate, and source dependency scan gate retain their existing policies.
+The OpenSSL command-line verifier runs on the trusted local decision host. The Alpine HTTP runtime has no OpenSSL executable and skips the seven release-signature tests. The independent `release-signatures` GitHub Actions job explicitly requires the OpenSSL CLI and names the seven-test suite directly. Its local equivalent passed all seven, and the full host suite passed 41 tests. The final audit confirmed that this job and the other four jobs passed for main commit `be86d11`. Hosted image scanning covers the API. [Successful main run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47466805849) The verifier, runtime scan gate, and source dependency scan gate retain their existing policies.
 
 ## Follow-up verification
 

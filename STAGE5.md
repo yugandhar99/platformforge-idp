@@ -1,5 +1,7 @@
 # Stage 5 · Observability and release controls
 
+**Localhost only.** The Grafana 13.3.2 derivative has one **HIGH** finding, CVE-2026-137181, in its linked OpenFGA v1.18.3. Certain evaluation timeouts or cancellations can produce incorrect authorization decisions. OpenFGA v1.23.0 fixes the issue. The final audit did not establish exploitability in this configuration or verify a patched Grafana build. Keep the monitoring stack bound to loopback for trusted local users, with a private admin credential and anonymous access and sign-ups disabled. [Monitoring security record](deploy/observability/SECURITY.md)
+
 ## Run the local monitoring stack
 
 From the PlatformForge repository root in WSL Ubuntu, use Docker Compose v2 or later and Python 3.
@@ -144,7 +146,7 @@ python3 -m venv /tmp/platformforge-browser
 
 On December 4, 2026, the local Compose stack ran successfully. Prometheus reported the PlatformForge scrape target UP, and each provisioned Grafana panel rendered live time series. [Dashboard capture](docs/images/observability-dashboard.png)
 
-The live drill observed `pending → firing → resolved` across an API stop and restart. The offline rule fixtures passed for all four alerts. The host suite passed 41 Python tests, including seven release tests with real OpenSSL signatures. The Alpine runtime passed 34 tests and skipped the seven signature cases because it lacks the OpenSSL CLI. The Docker smoke test passed, as did Terraform formatting, backend-free initialization, validation and all 12 mock plans. The separate verifier produced signed evidence from the actual app image and the release CLI verifier accepted that evidence. No release decision was recorded for the built image.
+Retained evidence from the earlier live drill records `pending → firing → resolved` across an API stop and restart. The final audit independently verified the live scrape and all six dashboard panels with demo traffic. It did not repeat the outage drill. The offline rule fixtures passed for all four alerts. The host suite passed 41 Python tests, including seven release tests with real OpenSSL signatures. The Alpine runtime passed 34 tests and skipped the seven signature cases because it lacks the OpenSSL CLI. The Docker smoke test passed, as did Terraform formatting, backend-free initialization, validation and all 12 mock plans. The separate verifier produced signed evidence from the actual app image and the release CLI verifier accepted that evidence. No release decision was recorded for the built image.
 
 Trivy 0.77.0 found zero vulnerabilities in the pinned Python dependencies. The following image counts reflect the security follow-up. [Exact digests, upstream comparison, package changes and residual CVE](deploy/observability/SECURITY.md)
 
@@ -154,4 +156,4 @@ Trivy 0.77.0 found zero vulnerabilities in the pinned Python dependencies. The f
 | `prom/prometheus:v3.17.0-rc.0-distroless` | 0 | 0 |
 | `platformforge-grafana:13.3.2-local` | 1 | 0 |
 
-The Grafana derivative still fails the HIGH/CRITICAL scan threshold for CVE-2026-137181 in the bundled OpenFGA library. Use the monitoring stack only in the isolated local lab. The application runtime gate, dependency gate and Terraform gate remain in GitHub Actions. Hosted verification of these changes is pending.
+The Grafana derivative still fails the HIGH/CRITICAL scan threshold for CVE-2026-137181 in the bundled OpenFGA library. Use the monitoring stack only in the isolated local lab. All five hosted jobs passed for audited main commit `be86d11`, covering Python and dependency scanning, OpenSSL signatures, Compose and Prometheus rules, Alpine build/runtime/smoke/scan, and Terraform. The hosted image gate covers the API image. The Grafana and Prometheus scans above were local. [Successful main run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47466805849)

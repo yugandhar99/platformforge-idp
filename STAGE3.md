@@ -59,6 +59,8 @@ git diff --check
 
 ### Final live verification on a disposable cluster
 
+The earlier Kind walkthrough reported scoped allow/deny checks, `drift → applied → noop`, a development pod cap change from 5 to 4, audit entries, and cleanup. The final audit repeated the simulated tests, including authorization, protected drift, and patch preconditions. It performed no Kubernetes operations and did not independently verify retained live authorization, quota-write, or cleanup output.
+
 Run these commands only after explicit authorization for the test cluster and after the configuration is included in a reviewed commit. Follow [STAGE2.md](STAGE2.md) to provision a fresh **development** request for `platform-catalog` using the bootstrap context. Keep its `request_id` and `cluster_uid` variables. Set `bootstrap_context` to that same context, `operator_context` to the dedicated scoped user's context for the same cluster, and `operator_user` to the exact authenticated username. Keep the Stage 2 API running for the audit check. The commands assume the private demo paths and loopback API from Stage 2.
 
 ```bash
@@ -100,4 +102,4 @@ python -m platformforge.environment_operator --db .platformforge/requests.db \
   --context "$bootstrap_context" --cluster-uid "$cluster_uid" --execute
 ```
 
-Live Kubernetes reconciliation and authorization remain acceptance checks. The opt-in Stage 2 lifecycle test also requires separate authorization to provision and delete resources.
+Use this procedure to collect fresh live evidence. The opt-in Stage 2 lifecycle test requires separate authorization to provision and delete resources.

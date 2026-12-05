@@ -91,6 +91,8 @@ The API runs without Kubernetes credentials. CI verifies source and build artifa
 
 A dedicated Compose stack runs the PlatformForge API, Prometheus, and Grafana on loopback. The provisioned dashboard shows request rate, HTTP error rate, p95 latency, readiness, and audited operator outcomes. A local traffic generator and controlled outage exercise the signals. [Stage 5 setup and runbooks](STAGE5.md)
 
+**Localhost only.** The Grafana 13.3.2 derivative has one **HIGH** finding, CVE-2026-137181, in its linked OpenFGA v1.18.3. Certain evaluation timeouts or cancellations can produce incorrect authorization decisions. OpenFGA v1.23.0 fixes the issue. The final audit did not establish exploitability in this configuration or verify a patched Grafana build. Keep the monitoring stack bound to loopback for trusted local users, with a private admin credential and anonymous access and sign-ups disabled. [Monitoring security record](deploy/observability/SECURITY.md)
+
 ![Grafana dashboard with live metrics from the local API, showing the deliberate outage and recovery](docs/images/observability-dashboard.png)
 
 *Local lab capture. The short scrape outage and HTTP 422 responses were deliberately generated during verification.*
@@ -99,13 +101,13 @@ A dedicated Compose stack runs the PlatformForge API, Prometheus, and Grafana on
 
 | Check | Recorded result |
 | --- | --- |
-| **Python and container** | **30 tests passed** in the local venv and Alpine runtime image. The build and readiness smoke test passed. [Stage 4 verification](STAGE4.md#verification) |
-| **Local observability** | Prometheus scraped the API and Grafana rendered all six panels. The live outage alert fired and resolved. [Stage 5 verification](STAGE5.md#recorded-results) |
+| **Python and container** | **41 Python tests passed** in the host venv, including seven OpenSSL signature tests. The recorded Alpine run passed 34 and skipped seven because the image lacks the OpenSSL CLI. The hardened readiness smoke test passed. [Stage 5 verification](STAGE5.md#recorded-results) |
+| **Local observability** | The audit confirmed the Prometheus scrape and rendered all six Grafana panels with local demo traffic. Retained drill evidence shows the API outage alert went from pending to firing to resolved. All four offline alert fixtures passed. [Stage 5 verification](STAGE5.md#recorded-results) |
 | **Terraform policy** | **12 mock-provider plan tests passed**, along with formatting, backend-free initialization, and validation. [Terraform test suite](infra/terraform/tests) |
-| **GitHub Actions** | The Stage 4 merge passed source, container, and Terraform verification. [Successful run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47457606991) · [Workflow](.github/workflows/verify.yml) |
-| **Live Stage 2 lifecycle** | A development environment was provisioned and cleaned up on disposable Kind as part of the recorded live walkthrough. [Stage 2 procedure](STAGE2.md#planning-provisioning-and-cleanup) · [Live walkthrough](DEMO.md#optional-live-kind-walkthrough) |
-| **Live Stage 3 GitOps** | Scoped Kubernetes permissions were checked. Reconciliation observed `drift → applied → noop`, changed the pod cap from **5 to 4**, and verified the audit trail and cleanup. [Live procedure](STAGE3.md#final-live-verification-on-a-disposable-cluster) |
-| **Runtime image scan** | **0 HIGH · 0 CRITICAL** in the recorded Stage 4 Alpine build with Trivy 0.77.0. Counts apply to that image and vulnerability database snapshot. [Scan record](STAGE4.md#verification) |
+| **GitHub Actions** | **All five jobs passed** on audited main commit `be86d11` in run 47466805849. The jobs covered Python and the dependency scan, OpenSSL signatures, Compose and Prometheus rules, Alpine build/runtime/smoke/scan, and Terraform. [Successful main run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47466805849) · [Workflow](.github/workflows/verify.yml) |
+| **Live Stage 2 lifecycle** | A retained local record corroborates an earlier development provision and cleanup. The final audit did not rerun or independently verify the separate opt-in live integration test. [Stage 2 procedure](STAGE2.md#planning-provisioning-and-cleanup) · [Live walkthrough](DEMO.md#optional-live-kind-walkthrough) |
+| **Stage 3 GitOps** | The final audit independently repeated simulated access and reconciliation checks, including `drift → applied → noop`. The earlier Kind walkthrough reported scoped allow/deny checks, a pod cap change from **5 to 4**, audit entries, and cleanup. The audit did not run Kubernetes or independently verify retained live execution output. [Stage 3 evidence and live procedure](STAGE3.md#final-live-verification-on-a-disposable-cluster) |
+| **Runtime image scan** | **0 HIGH / 0 CRITICAL** for the API and Prometheus. Grafana failed the threshold with **1 HIGH / 0 CRITICAL** (OpenFGA CVE-2026-137181). Counts apply to the audited Linux amd64 images and December 4, 2026 Trivy database snapshot. Hosted image scanning covers the API. [Monitoring security record](deploy/observability/SECURITY.md) |
 
 ### Container and security verification
 
@@ -137,7 +139,7 @@ Continue with the [demo walkthrough](DEMO.md) to explore requests, offline plans
 - **Local lab scope.** The environment workflow uses static local identities and single-host SQLite. Audit entries are append-only through the application and depend on host filesystem integrity.
 - **On-demand GitOps.** Reconciliation runs once per operator invocation and does no pruning. The CLI verifies commit identity. Review takes place outside the CLI.
 - **Terraform preview.** Offline simulation and mock tests are verified. The provider-backed preview still requires cluster schema discovery and remains unverified. Terraform has its own state and sits outside the request approval and audit workflow.
-- **Local monitoring and release controls.** The dashboard uses local demo traffic. Release decisions apply to the verified local Docker image digest. [Stage 5 scope and verification](STAGE5.md)
+- **Local monitoring and release controls.** The dashboard uses local demo traffic, and the monitoring stack is limited to trusted users on loopback. Release decisions apply to the verified local Docker image digest and platform. Registry enforcement and production deployment are outside the workflow. [Stage 5 scope and verification](STAGE5.md)
 
 ## Guides
 

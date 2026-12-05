@@ -47,26 +47,31 @@
 
 **Speaker notes.** Compare the 5-pod development and 10-pod staging fixtures. Explain that Terraform has separate state and does not participate in the API approval flow. Provider-backed preview remains unverified.
 
-## 7. Demo and live result
+## 7. Demo and GitOps evidence
 
-- Start with a catalog lookup and show the offline simulation.
-- Show the mock reconciliation test.
-- Report the completed Kind test separately. The scoped identity passed allow/deny checks, the cap moved from 5 to 4, and the outcomes were `drift → applied → noop`.
+- Start with a catalog lookup, show the offline simulation, then run the simulated reconciliation test.
+- The earlier Kind walkthrough reported scoped allow/deny checks, a pod cap change from 5 to 4, `drift → applied → noop`, audit entries, and cleanup.
+- The final audit independently repeated the simulated checks. It did not perform Kubernetes operations or independently verify retained live execution output.
 
-**Speaker notes.** Use the [demo guide](DEMO.md). For the recorded Kind result, mention the revision in the audit trail and cleanup of the temporary access and namespace. Any live reenactment requires explicit authorization.
+**Speaker notes.** Use the [demo guide](DEMO.md) for the repeatable path. Any live reenactment requires explicit authorization.
 
-## 8. Verification and supply chain
+## 8. Local observability and release controls
 
-- 30 Python tests passed locally in the venv and runtime image with fixtures. All 12 Terraform mock-provider plans passed.
-- The local Alpine smoke test passed under hardened runtime settings. The recorded Stage 4 image scan found zero HIGH or CRITICAL findings.
-- The Stage 4 merge-commit GitHub Actions workflow passed. [Hosted run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47457606991)
+- Show the six-panel Grafana dashboard with demo API traffic and describe the bounded metrics and structured logs.
+- The audit verified the scrape, dashboard, and four offline alert fixtures. The earlier outage drill recorded `pending → firing → resolved`.
+- The release workflow verifies signed scan evidence tied to a local Docker image ID and separates submission, approval, and release recording. The audit verified the retained bundle for the API image. No release decision was recorded for that image.
+- Grafana failed the local image threshold with one HIGH finding, OpenFGA CVE-2026-137181. Keep monitoring on localhost with trusted users. [Monitoring security record](deploy/observability/SECURITY.md)
 
-**Speaker notes.** Explain the scope of each result. A mock run verifies policy logic. The Kind test validates specific live GitOps behavior. The image finding counts apply to that scanned build and database snapshot. [Stage 4 verification record](STAGE4.md#verification)
+**Speaker notes.** Use the [dashboard capture and verification record](STAGE5.md#recorded-results). The demo traffic exercises the API panels. The zero-valued operator panels show that the queries return series.
 
-## 9. Limits and deferred work
+## 9. Verification and supply chain
+
+- The host suite passed 41 Python tests, including seven OpenSSL signature tests. The recorded Alpine run passed 34 and skipped seven because it lacks the OpenSSL CLI.
+- Terraform formatting, backend-free initialization, validation, and all 12 mock plans passed. Provider-backed preview remains unverified.
+- All five CI jobs passed for audited main commit `be86d11`. Hosted image scanning covers the API. The local API and Prometheus image scans found zero HIGH or CRITICAL findings. [Verification evidence](README.md#verification-evidence)
+
+## 10. Operating limits
 
 - Single-host SQLite, static local principals, and filesystem-dependent audit integrity.
-- Manual GitOps invocation and a separate Terraform preview path.
-- Stage 5 monitoring, alert testing, and scanned-image release approval are deferred.
-
-**Speaker notes.** Close by describing which boundaries the prototype demonstrates and which checks a production adoption would require. Keep the results scoped to local verification and hosted CI.
+- Manual GitOps invocation and a separate Terraform path with its own state.
+- Trusted loopback monitoring and local release decisions. Alert delivery, registry enforcement, and production rollout are outside the prototype.
