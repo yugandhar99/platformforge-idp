@@ -11,13 +11,16 @@ from .catalog import Slug
 from .environment_store import RequestError
 
 Role = Literal["requester", "approver", "production-approver", "operator"]
-Permission = Literal["submit", "approve", "production-approval", "status", "plan", "audit", "apply", "delete", "reconcile"]
+Permission = Literal[
+    "submit", "approve", "production-approval", "status", "plan", "audit", "apply", "delete", "reconcile",
+    "release-submit", "release-review", "release-record",
+]
 REVIEW_PERMISSIONS = frozenset({"approve", "status", "plan", "audit"})
 PERMISSIONS = {
-    "requester": frozenset({"submit", "status", "plan", "audit"}),
+    "requester": frozenset({"submit", "status", "plan", "audit", "release-submit"}),
     "approver": REVIEW_PERMISSIONS,
-    "production-approver": REVIEW_PERMISSIONS | {"production-approval"},
-    "operator": frozenset({"plan", "apply", "delete", "reconcile"}),
+    "production-approver": REVIEW_PERMISSIONS | {"production-approval", "release-review"},
+    "operator": frozenset({"plan", "apply", "delete", "reconcile", "release-record"}),
 }
 
 

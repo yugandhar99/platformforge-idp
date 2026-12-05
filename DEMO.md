@@ -45,6 +45,10 @@ The default walkthrough uses loopback HTTP, synthetic fixtures, and temporary te
 
    The tests also cover protected drift and a rejected concurrent update. For a Terraform policy walkthrough, use the [mock test commands](STAGE4.md#verification). Initial Terraform setup may download the locked provider. The mock plans make no cluster connection.
 
+## Local observability walkthrough
+
+Start the [Stage 5 Compose stack](STAGE5.md#run-the-local-monitoring-stack), then run the labeled catalog traffic generator. Open the provisioned Grafana dashboard to see successful catalog requests, deliberate 422 responses, and API timing. The [outage drill](STAGE5.md#alert-drill-and-runbooks) stops only the Compose API and walks through pending, firing, and resolved alert states. It uses no cluster credentials.
+
 ## Optional live Kind walkthrough
 
 Run the commands in the linked guides only with explicit authorization for the intended disposable Kind cluster, including reads, writes, and cleanup. Verify the API endpoint and context independently and leave production opt-in unset.

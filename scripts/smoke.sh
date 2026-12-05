@@ -57,5 +57,11 @@ get("/api/v1/services?limit=0", 422)
 get("/api/v1/services?owner=Bad", 422)
 get("/api/v1/services/Bad", 422)
 get("/api/v1/services/missing", 404)
+with opener.open(base_url + "/metrics", timeout=3) as metrics:
+    assert metrics.headers.get_content_type() == "text/plain"
+    body = metrics.read().decode()
+    assert "platformforge_ready 1" in body
+    assert 'route="/api/v1/services"' in body
+    assert '_duration_seconds_bucket' in body
 print("Container smoke checks passed.")
 PY
