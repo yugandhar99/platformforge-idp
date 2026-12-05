@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "targets": [
+    {
+      "service": "platform-catalog",
+      "environment": "development",
+      "max_pods": 4
+    }
+  ]
+}

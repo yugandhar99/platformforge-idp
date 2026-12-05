@@ -5,11 +5,13 @@ import fcntl
 import json
 import os
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
 from .environment_store import RequestError, Store
 from .environments import OWNER_ANNOTATION, manifests
+from .identity import authenticate_token, load_principals, require_permission, team_access
 
 
 class KubernetesError(Exception):
@@ -18,6 +20,8 @@ class KubernetesError(Exception):
 
 class Kubectl:
     def __init__(self, context: str):
+        if not context or not context.strip():
+            raise ValueError("An explicit Kubernetes context is required")
         self.context = context
 
     def run(self, *args, body=None, json_output=True):
@@ -66,17 +70,27 @@ def owned_uid(resource, record):
 
 
 def operate(store, client, request_id, actor, action, expected_cluster_uid, *, allow_production=False):
-    # A process lock serializes operator changes across crashes and concurrent invocations.
+    if action not in ("apply", "delete"):
+        raise ValueError("Unknown operator action")
+    require_permission(actor, action)
+    with operator_lock(store):
+        return _operate(store, client, request_id, actor, action, expected_cluster_uid, allow_production)
+
+
+@contextmanager
+def operator_lock(store):
+    # Serialize changes from the local operator processes that share this database.
     lock_path = store.path.resolve().with_suffix(store.path.suffix + ".operator.lock")
     with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return _operate(store, client, request_id, actor, action, expected_cluster_uid, allow_production)
+        yield
 
 
 def _operate(store, client, request_id, actor, action, expected_cluster_uid, allow_production):
     applying = action == "apply"
     with store.transaction(write=True) as db:
         record = store.get(db, request_id)
+        team_access(record, actor)
         status = record["status"]
         if applying and record["environment"] == "production" and not allow_production:
             raise RequestError(403, "Production provisioning is disabled")
@@ -96,13 +110,13 @@ def _operate(store, client, request_id, actor, action, expected_cluster_uid, all
             raise KubernetesError("Cluster UID does not match the explicitly selected cluster")
     except KubernetesError as error:
         with store.transaction(write=True) as db:
-            store.event(db, request_id, actor, "cluster_verification_failed", reason=str(error))
+            store.event(db, request_id, actor.id, "cluster_verification_failed", reason=str(error))
         raise
 
     name = record["namespace"]
     with store.transaction(write=True) as db:
         db.execute("UPDATE requests SET cluster_uid = ? WHERE id = ?", (expected_cluster_uid, request_id))
-        store.transition(db, request_id, actor, "provisioning" if applying else "deleting")
+        store.transition(db, request_id, actor.id, "provisioning" if applying else "deleting")
 
     try:
         namespace = client.namespace(name)
@@ -134,41 +148,64 @@ def _operate(store, client, request_id, actor, action, expected_cluster_uid, all
             state = "deleted" if client.namespace(name) is None else "deleting"
     except KubernetesError as error:
         with store.transaction(write=True) as db:
-            store.transition(db, request_id, actor, "failed" if applying else "deletion_failed",
+            store.transition(db, request_id, actor.id, "failed" if applying else "deletion_failed",
                              reason=str(error))
         raise
     with store.transaction(write=True) as db:
-        store.transition(db, request_id, actor, state)
+        store.transition(db, request_id, actor.id, state)
     return state
+
+
+def operator_identity(authorization_file):
+    config = os.environ.get("PLATFORMFORGE_PRINCIPALS_FILE")
+    if not config:
+        raise ValueError("Set PLATFORMFORGE_PRINCIPALS_FILE to the environment principals file")
+    principals = load_principals(Path(config))
+    try:
+        with authorization_file.open("rb") as header:
+            raw = header.read(512)
+            value = raw.decode("ascii").rstrip("\r\n")
+    except (OSError, UnicodeError):
+        raise RequestError(401, "Invalid credentials") from None
+    name, _, credentials = value.partition(":")
+    scheme, _, token = credentials.lstrip(" ").partition(" ")
+    if len(raw) < 512 and name.lower() == "authorization" and scheme.lower() == "bearer":
+        return authenticate_token(token, principals)
+    raise RequestError(401, "Invalid credentials")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--authorization-file", type=Path, required=True,
+                        help="File containing an Authorization: Bearer header")
     parser.add_argument("action", choices=("plan", "apply", "delete"))
     parser.add_argument("request_id", type=UUID)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--context")
     parser.add_argument("--cluster-uid", type=UUID)
     args = parser.parse_args()
-    if not args.db.is_file():
-        parser.error("The request database must already exist")
     store = Store(args.db)
     request_id = str(args.request_id)
     try:
+        actor = operator_identity(args.authorization_file)
+        require_permission(actor, args.action)
+        if not args.db.is_file():
+            parser.error("The request database must already exist")
         if args.action == "plan":
             with store.transaction() as db:
                 record = store.get(db, request_id)
+                team_access(record, actor)
             print(json.dumps({"environment": record["environment"], "manifests": manifests(record)}, indent=2))
             return
         if not (args.execute and args.context and args.cluster_uid):
             parser.error("Changes require --execute, --context, and --cluster-uid")
         status = operate(
-            store, Kubectl(args.context), request_id, f"operator-uid-{os.getuid()}", args.action,
+            store, Kubectl(args.context), request_id, actor, args.action,
             str(args.cluster_uid), allow_production=os.environ.get("PLATFORMFORGE_ALLOW_PRODUCTION") == "1",
         )
         print(status)
-    except (RequestError, KubernetesError) as error:
+    except (RequestError, KubernetesError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
 

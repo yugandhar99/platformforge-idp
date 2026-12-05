@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from platformforge.environment_operator import Kubectl, operate
 from platformforge.environment_store import Store
+from platformforge.identity import Principal
 
 
 @unittest.skipUnless(os.environ.get("PLATFORMFORGE_RUN_LIVE_TEST") == "1",
@@ -30,8 +31,10 @@ class LocalClusterTest(unittest.TestCase):
         request_id = record["id"]
         namespace = record["namespace"]
 
+        actor = Principal(id="integration-operator", role="operator", teams=("platform",), token_sha256="0" * 64)
+
         def change(action):
-            return operate(store, client, request_id, "integration-operator", action, expected_uid)
+            return operate(store, client, request_id, actor, action, expected_uid)
 
         def cleanup():
             with store.transaction() as db:

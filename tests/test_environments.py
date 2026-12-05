@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import io
 import json
 import os
 import unittest
@@ -8,8 +9,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
-from platformforge.environment_operator import KubernetesError, operate
+from platformforge.environment_operator import KubernetesError, main as operator_main, operate
 from platformforge.environment_store import RequestError, Store
+from platformforge.identity import Principal
 from platformforge.main import create_app
 
 ROUTE = "/api/v1/environment-requests"
@@ -19,10 +21,15 @@ class EnvironmentAPITests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         directory = self.enterContext(TemporaryDirectory())
         path = Path(directory)
-        self.tokens = {name: uuid4().hex for name in ("dev", "review", "release", "other")}
-        roles = {"dev": "requester", "review": "approver", "release": "production-approver", "other": "requester"}
+        self.path = path
+        roles = {
+            "dev": "requester", "review": "approver", "release": "production-approver",
+            "other": "requester", "other-review": "production-approver",
+            "operator": "operator", "other-operator": "operator",
+        }
+        self.tokens = {name: uuid4().hex for name in roles}
         principals = [{
-            "id": name, "role": roles[name], "teams": ["platform" if name != "other" else "operations"],
+            "id": name, "role": roles[name], "teams": ["operations" if name.startswith("other") else "platform"],
             "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
         } for name, token in self.tokens.items()]
         (path / "principals.json").write_text(json.dumps(principals))
@@ -33,8 +40,8 @@ class EnvironmentAPITests(unittest.IsolatedAsyncioTestCase):
         self.app = create_app()
         await self.enterAsyncContext(self.app.router.lifespan_context(self.app))
 
-    async def call(self, method, path, *, actor=None, body=None, key=None):
-        headers = []
+    async def call(self, method, path, *, actor=None, body=None, key=None, extra_headers=()):
+        headers = list(extra_headers)
         if actor is not None:
             headers.append((b"authorization", f"Bearer {self.tokens[actor]}".encode()))
         if key is not None:
@@ -77,6 +84,87 @@ class EnvironmentAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("GET", path, actor="other"))[0], 404)
         self.assertEqual((await self.call("POST", path + "/approve", actor="dev"))[0], 403)
         self.assertEqual((await self.call("POST", path + "/approve", actor="review"))[1]["status"], "approved")
+
+    async def test_permissions_and_team_isolation(self):
+        body = {"service": "platform-catalog", "environment": "development"}
+        for actor, expected in (("review", 403), ("release", 403), ("operator", 403), ("other", 404)):
+            with self.subTest(actor=actor):
+                status, _ = await self.call("POST", ROUTE, actor=actor, key="one", body=body,
+                                            extra_headers=[(b"x-role", b"requester"), (b"x-team", b"platform")])
+                self.assertEqual(status, expected)
+        self.assertEqual((await self.call("POST", ROUTE, actor="dev", key="one",
+                                         body=body | {"role": "approver", "team": "operations"}))[0], 422)
+
+        _, record = await self.call("POST", ROUTE, actor="dev", key="one", body=body)
+        path = f"{ROUTE}/{record['id']}"
+        for suffix in ("", "/plan", "/audit"):
+            self.assertEqual((await self.call("GET", path + suffix, actor="other-review"))[0], 404)
+            for actor in ("dev", "review", "release"):
+                self.assertEqual((await self.call("GET", path + suffix, actor=actor))[0], 200)
+        for suffix, expected in (("", 403), ("/plan", 200), ("/audit", 403)):
+            self.assertEqual((await self.call("GET", path + suffix, actor="operator"))[0], expected)
+        self.assertEqual((await self.call("GET", path + "/plan", actor="other-operator"))[0], 404)
+        for actor, expected in (("other-review", 404), ("operator", 403), ("dev", 403)):
+            self.assertEqual((await self.call("POST", path + "/approve", actor=actor))[0], expected)
+        self.assertEqual((await self.call("POST", path + "/approve", actor="release"))[0], 200)
+        self.assertEqual(len((await self.call("GET", path + "/audit", actor="dev"))[1]), 3)
+
+    async def test_requester_cannot_approve_after_role_change(self):
+        store = self.app.state.environment_store
+        with store.transaction(write=True) as db:
+            record = store.submit(db, service="platform-catalog", owner="platform",
+                                  environment="production", actor="review", key="before-role-change")
+        path = f"{ROUTE}/{record['id']}"
+        status, response = await self.call("POST", path + "/approve", actor="review")
+        self.assertEqual(status, 403)
+        self.assertEqual(response["detail"], "Requesters cannot approve their own requests")
+        _, current = await self.call("GET", path, actor="dev")
+        self.assertEqual(current["approvals"], [])
+
+    async def test_request_replay_checks_the_original_owner(self):
+        body = {"service": "platform-catalog", "environment": "development"}
+        store = self.app.state.environment_store
+        with store.transaction(write=True) as db:
+            store.submit(db, service=body["service"], owner="operations",
+                         environment="development", actor="dev", key="old")
+        for environment in ("development", "staging"):
+            status, _ = await self.call("POST", ROUTE, actor="dev", key="old",
+                                        body=body | {"environment": environment})
+            self.assertEqual(status, 404)
+
+    async def test_invalid_credentials_are_rejected_on_all_request_routes(self):
+        path = f"{ROUTE}/{uuid4()}"
+        for method, suffix in (("GET", ""), ("GET", "/plan"), ("GET", "/audit"), ("POST", "/approve")):
+            for authorization in (None, b"Basic anything", b"Bearer", b"Bearer " + b"x" * 32):
+                with self.subTest(method=method, suffix=suffix, authorization=authorization):
+                    headers = [] if authorization is None else [(b"authorization", authorization)]
+                    self.assertEqual((await self.call(method, path + suffix, extra_headers=headers))[0], 401)
+        self.assertEqual((await self.call("GET", path, actor="dev",
+                                         extra_headers=[(b"authorization", b"Bearer invalid")]))[0], 401)
+
+    async def test_operator_cli_authenticates_and_authorizes_plans_and_changes(self):
+        _, record = await self.call("POST", ROUTE, actor="dev", key="cli",
+                                    body={"service": "platform-catalog", "environment": "development"})
+        header = self.path / "auth.header"
+        args = ["operator", "--db", str(self.path / "requests.db"), "--authorization-file", str(header)]
+        for identity, action, error in (
+            (None, "plan", "Invalid credentials"),
+            ("other-operator", "plan", "Environment request not found"),
+            ("dev", "apply", "Insufficient permissions"),
+            ("review", "delete", "Insufficient permissions"),
+        ):
+            if identity is not None:
+                header.write_text(f"Authorization: Bearer {self.tokens[identity]}\n")
+            with patch("sys.argv", args + [action, record["id"]]), patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with self.assertRaises(SystemExit) as exit_error:
+                    operator_main()
+                self.assertEqual(exit_error.exception.code, 1)
+                self.assertEqual(stderr.getvalue().strip(), error)
+        header.write_text(f"Authorization: Bearer {self.tokens['operator']}\n")
+        with patch("sys.argv", args + ["plan", record["id"]]), patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            operator_main()
+            self.assertEqual(json.loads(stdout.getvalue())["manifests"]["namespace"]["metadata"]["name"],
+                             record["namespace"])
 
     async def test_production_approval_plan_and_persistence(self):
         _, record = await self.call("POST", ROUTE, actor="dev", key="prod",
@@ -133,6 +221,7 @@ class OperatorTests(unittest.TestCase):
         self.store = Store(Path(directory) / "requests.db")
         self.store.initialize()
         self.cluster = FakeCluster()
+        self.actor = Principal(id="operator", role="operator", teams=("platform",), token_sha256="0" * 64)
 
     def request(self, environment="development"):
         with self.store.transaction(write=True) as db:
@@ -144,7 +233,7 @@ class OperatorTests(unittest.TestCase):
             return self.store.approve(db, self.store.get(db, record["id"]), actor, production=production)
 
     def operate(self, record, action="apply", cluster_uid="test-cluster"):
-        return operate(self.store, self.cluster, record["id"], "operator", action, cluster_uid)
+        return operate(self.store, self.cluster, record["id"], self.actor, action, cluster_uid)
 
     def test_production_requires_two_distinct_approvers_and_opt_in(self):
         record = self.request("production")
@@ -156,6 +245,20 @@ class OperatorTests(unittest.TestCase):
         with self.assertRaisesRegex(RequestError, "Production provisioning is disabled"):
             self.operate(record)
         self.assertEqual(self.cluster.creates, 0)
+
+    def test_operator_role_and_team_checked_before_cluster_access(self):
+        record = self.approve(self.request())
+        for role, teams, status in (("approver", ("platform",), 403), ("operator", ("operations",), 404)):
+            self.actor = Principal(id="actor", role=role, teams=teams, token_sha256="0" * 64)
+            for action in ("apply", "delete"):
+                with self.subTest(role=role, action=action), patch.object(self.cluster, "cluster_uid") as lookup:
+                    with self.assertRaises(RequestError) as error:
+                        self.operate(record, action)
+                    self.assertEqual(error.exception.status, status)
+                    lookup.assert_not_called()
+        with self.store.transaction() as db:
+            self.assertEqual(self.store.get(db, record["id"])["status"], "approved")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 3)
 
     def test_failure_retry_and_asynchronous_delete(self):
         record = self.request()
@@ -176,6 +279,9 @@ class OperatorTests(unittest.TestCase):
         self.cluster.current = None
         self.assertEqual(self.operate(record, "delete"), "deleted")
         self.assertEqual(self.operate(record, "delete"), "deleted")
+        with self.store.transaction() as db:
+            actors = db.execute("SELECT DISTINCT actor FROM audit WHERE action IN ('provisioned', 'deleted')")
+            self.assertEqual([row["actor"] for row in actors], [self.actor.id])
 
     def test_foreign_namespace_and_cluster_are_refused(self):
         record = self.approve(self.request())
