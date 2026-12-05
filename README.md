@@ -1,73 +1,137 @@
-# PlatformForge
+# PlatformForge — Self-Service Kubernetes Infrastructure & GitOps
 
-PlatformForge is a local internal developer platform prototype. It lets teams discover who owns a service, request a Kubernetes environment for that service, and review the proposed resources before a separate operator changes a cluster. The project demonstrates how to connect self-service, least privilege, and infrastructure policy in one auditable workflow.
+PlatformForge turns a service catalog entry into an approved, auditable Kubernetes environment request while keeping cluster credentials with the operator.
+
+![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-007F73?style=flat-square&logo=fastapi&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-623CE4?style=flat-square&logo=terraform&logoColor=white)
+
+[Quick start](#quick-start) · [Architecture](#architecture) · [Verification](#verification-evidence) · [Demo walkthrough](DEMO.md)
+
+## The engineering problem
+
+When environment provisioning happens through tickets, chat, and shared cluster credentials, service ownership can become disconnected from the request. Reviewers need to see what they’re approving, operators need to know which cluster and namespace a change targets, and each identity needs only the access its job requires.
+
+## How PlatformForge works
+
+**Discover → Request → Approve → Plan → Provision → Reconcile**
+
+| Step | What happens |
+| --- | --- |
+| **Discover** | A developer looks up a service and its owning team in the validated catalog. |
+| **Request** | A team member requests an environment. SQLite records the owner and deduplicates retries by requester and idempotency key. |
+| **Approve** | A separate team approver reviews the request. The API records each approval and its actor. |
+| **Plan** | The API or CLI renders a namespace and five namespaced resources from a fixed policy. Reviewers can inspect this offline plan before approval. |
+| **Provision** | An operator explicitly applies the approved request to a verified cluster context. The lifecycle CLI records status and audit events. |
+| **Reconcile** | An operator previews quota drift against Git intent and can explicitly apply the reviewed change to the provisioned environment. |
 
 ## Architecture
 
-A loopback FastAPI service loads a version-controlled catalog into memory at startup. The opt-in environment API keeps requests, approvals, and audit events in SQLite. Separate CLIs render plans, provision namespaces, and reconcile reviewed quota intent. The API process needs no Kubernetes credentials. Terraform forms a separate planning path for development and staging.
+```mermaid
+flowchart TB
+    Team["Requester and approver"]
+    Operator["Authorized operator"]
 
-See [Architecture](ARCHITECTURE.md) for the diagram, data flow, and trust boundaries.
+    subgraph Local["Trusted local host"]
+        Catalog["Service catalog"]
+        API["FastAPI · catalog and request API"]
+        DB[("SQLite · requests, approvals, audit")]
+        Lifecycle["Environment operator CLI"]
+        Reconciler["GitOps reconciler CLI"]
+        Intent["Quota intent at local Git HEAD"]
+        Plan["Offline manifest plan"]
+        TF["Terraform · policy and preview"]
 
-## Features and technical highlights
+        Catalog --> API
+        API <--> DB
+        Lifecycle <--> DB
+        Reconciler <--> DB
+        Intent --> Reconciler
+        API --> Plan
+        Lifecycle --> Plan
+        Plan -->|Exported plan or simulation| TF
+    end
 
-| Capability | Implementation |
+    subgraph Lab["Disposable Kind cluster"]
+        Kube["Kubernetes API"]
+        Resources["Request namespace and managed resources"]
+        Kube --> Resources
+    end
+
+    subgraph Hosted["GitHub · read-only verification"]
+        Repo["PlatformForge repository"]
+        CI["Actions · tests, smoke check, scans, mock plans"]
+        Repo --> CI
+    end
+
+    Team -->|Loopback HTTP| API
+    Operator -->|Manual apply or delete| Lifecycle
+    Operator -->|Manual preview or execute| Reconciler
+    Operator -->|Manual Terraform plan| TF
+    Lifecycle -->|Bootstrap context| Kube
+    Reconciler -->|Scoped reads and quota patch| Kube
+    TF -.->|Schema discovery during provider preview| Kube
+```
+
+The API runs without Kubernetes credentials. CI verifies source and build artifacts independently of the cluster. Terraform uses separate local state and namespaces. See the [component and trust boundary details](ARCHITECTURE.md).
+
+## Engineering decisions and safeguards
+
+| Decision | Safeguard |
 | --- | --- |
-| Service discovery | Validated, slug-sorted catalog with owner filtering, pagination, service lookup, and an OpenAPI contract. `/healthz` checks liveness and `/readyz` checks that the catalog is loaded. |
-| Environment requests | Catalog ownership determines team scope. Caller-scoped idempotency keys make submissions retryable. SQLite transactions record approvals and lifecycle changes with their application audit events. |
-| Namespace lifecycle | An authorized operator applies six resources: Namespace, ResourceQuota, LimitRange, ServiceAccount, Role, and RoleBinding. Context and cluster UID checks, request ownership, and namespace UID checks protect retries and cleanup. |
-| Reviewed GitOps | A manual reconciler reads quota intent from the checked-out commit, previews live drift, and can patch a single named quota. UID and resource-version checks reject concurrent changes. |
-| Infrastructure policy | Deterministic development and staging simulations render the same six resources offline. A Terraform module validates the exported manifests against policy and supplies its own canonical resources to the Kubernetes provider. |
-
-**Stack** · Python 3.14, FastAPI, Pydantic, Uvicorn, SQLite, Kubernetes, kubectl, Kind, Terraform with the HashiCorp Kubernetes provider, Docker on Alpine, Trivy, and GitHub Actions.
-
-## Quick start
-
-Use CPython 3.14 on glibc Linux (amd64 or arm64). From the repository root, start the catalog with both environment API settings unset. The first install needs access to the package index.
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip --isolated install --require-hashes --only-binary=:all: -r requirements.txt
-python -m pip check
-python -m uvicorn platformforge.main:app --host 127.0.0.1 --port 8000 --lifespan on
-```
-
-In a second terminal:
-
-```bash
-curl -fsS http://127.0.0.1:8000/readyz
-curl -fsS 'http://127.0.0.1:8000/api/v1/services?owner=platform'
-curl -fsS http://127.0.0.1:8000/openapi.json
-```
-
-Follow the [demo](DEMO.md) to submit a request, inspect its offline simulation, and see where explicit Kubernetes authorization is required.
-
-## Security
-
-- Environment access uses locally configured bearer identities with SHA-256 token digests, role checks, and team scope. Development and staging require one approver. Production requires two distinct approvers, including a production approver, plus explicit operator opt-in for apply or GitOps execution. Requesters cannot approve their own requests.
-- Namespaces use restricted Pod Security labels and resource limits. The generated workload ServiceAccount has token automount disabled and a namespaced Role with read access to Pods and Services.
-- Bootstrap and GitOps use separate Kubernetes credentials in the documented workflow. Kubernetes RBAC scopes the reconciler to named resources. The CLI enforces the narrower quota field policy.
-- The Alpine runtime uses a digest-pinned Python base, hash-locked wheels, a non-root UID/GID, and a readiness health check. The smoke test runs it with a read-only filesystem, all capabilities dropped, and no new privileges.
+| **Bind requests to team ownership** | Locally configured bearer identities use hashed tokens and team-scoped roles. Self-approval is blocked. Development and staging need one approval. Production needs two distinct approvers, including a production approver, plus explicit operator opt-in for apply or reconciliation writes. |
+| **Make the lifecycle safe to retry** | The CLI requires an explicit context, expected cluster UID, and `--execute`. It checks namespace ownership and identity, serializes local writes, and uses a UID precondition on deletion. |
+| **Apply a fixed namespace policy** | Restricted Pod Security labels, ResourceQuota, and LimitRange set environment defaults. The workload ServiceAccount disables token automount and has namespace-scoped read access to Pods and Services. |
+| **Narrow access after bootstrap** | A separate Kubernetes credential reads named resources and can patch one named ResourceQuota. The CLI checks the full reviewed commit against local HEAD, blocks protected drift, and guards writes with quota UID and resource-version checks. |
+| **Check policy offline** | Deterministic development and staging simulations render the same six resources as the lifecycle plan. Terraform validates exports against canonical manifests and tests policy with a mock provider. |
+| **Harden the runtime and CI** | The Alpine image uses a digest-pinned Python base, hash-locked wheels, and a non-root user. The smoke test drops capabilities and uses a read-only filesystem. CI has read-only repository permissions and disables persisted checkout credentials. |
 
 ## Verification evidence
 
-| Evidence | Recorded result |
+| Check | Recorded result |
 | --- | --- |
-| Python and container | Stage 4 records 30 Python tests passing in the local venv and runtime image with the Terraform fixtures mounted. The Alpine build and readiness smoke test passed. The local Trivy 0.77.0 scan recorded zero HIGH or CRITICAL image findings for that build. [Stage 4 record](STAGE4.md) |
-| Terraform | Stage 4 records successful formatting, backend-free initialization, validation, and 12 mock-provider plan tests. These tests exercise policy without a Kubernetes connection. [Terraform tests](infra/terraform/tests) |
-| Live GitOps | The completed Stage 3 test on a disposable Kind cluster checked scoped allow/deny decisions, observed `drift → applied → noop`, verified the pod cap changed from 5 to 4 and checked the audit trail and cleanup. [Live procedure](STAGE3.md#final-live-verification-on-a-disposable-cluster) |
-| Hosted CI | The Stage 4 merge commit passed the GitHub Actions verification workflow. It covers source tests and dependency scanning, the Alpine runtime and image scan, and Terraform validation and mock plans. [Successful run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47457606991) |
+| **Python and container** | **30 tests passed** in the local venv and Alpine runtime image. The build and readiness smoke test passed. [Stage 4 verification](STAGE4.md#verification) |
+| **Terraform policy** | **12 mock-provider plan tests passed**, along with formatting, backend-free initialization, and validation. [Terraform test suite](infra/terraform/tests) |
+| **GitHub Actions** | The Stage 4 merge passed source, container, and Terraform verification. [Successful run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47457606991) · [Workflow](.github/workflows/verify.yml) |
+| **Live Stage 2 lifecycle** | A development environment was provisioned and cleaned up on disposable Kind as part of the recorded live walkthrough. [Stage 2 procedure](STAGE2.md#planning-provisioning-and-cleanup) · [Live walkthrough](DEMO.md#optional-live-kind-walkthrough) |
+| **Live Stage 3 GitOps** | Scoped Kubernetes permissions were checked. Reconciliation observed `drift → applied → noop`, changed the pod cap from **5 to 4**, and verified the audit trail and cleanup. [Live procedure](STAGE3.md#final-live-verification-on-a-disposable-cluster) |
+| **Runtime image scan** | **0 HIGH · 0 CRITICAL** in the recorded Stage 4 Alpine build with Trivy 0.77.0. Counts apply to that image and vulnerability database snapshot. [Scan record](STAGE4.md#verification) |
 
 ### Container and security verification
 
-The [verification workflow](.github/workflows/verify.yml) is the reproducible reference for CI commands. It uses read-only repository permissions, disables persisted checkout credentials, and builds and scans a local image. See the [Stage 1 scan record](STAGE1.md) and [Stage 4 reproduction commands](STAGE4.md#verification) for historical results and local checks. Scan results depend on the tested image and vulnerability database.
+See the [Stage 1 scan record](STAGE1.md) and [Stage 4 reproduction commands](STAGE4.md#verification) for the image checks and scan scope.
+
+## Quick start
+
+From the repository root on glibc Linux (amd64 or arm64), use CPython 3.14. The initial install needs package index access. The commands start the catalog in loopback-only mode, with no Docker or Kubernetes access needed.
+
+```bash
+python3.14 -m venv .venv
+. .venv/bin/activate
+python -m pip --isolated install --require-hashes --only-binary=:all: -r requirements.txt
+env -u PLATFORMFORGE_ENV_DB -u PLATFORMFORGE_PRINCIPALS_FILE \
+  python -m uvicorn platformforge.main:app --host 127.0.0.1 --port 8000 --lifespan on
+```
+
+In another terminal, check readiness and look up the example service owned by `platform`.
+
+```bash
+curl -fsS http://127.0.0.1:8000/readyz
+curl -fsS http://127.0.0.1:8000/api/v1/services/platform-catalog
+```
+
+Continue with the [demo walkthrough](DEMO.md) to explore requests, offline plans, and reconciliation. See the [architecture guide](ARCHITECTURE.md) for the API, CLI, and Kubernetes permission boundaries.
 
 ## Limitations and roadmap
 
-PlatformForge targets a local lab. It uses static identities and single-host SQLite. The audit table is append-only through the application and depends on filesystem integrity. GitOps is invoked manually and does no pruning. Terraform mock results cover policy, while a provider-backed preview requires an authorized cluster for schema discovery and remains unverified. Terraform uses separate state and does not participate in application approvals or audit. Stage 5 monitoring and release controls are deferred.
+- **Local lab scope.** The environment workflow uses static local identities and single-host SQLite. Audit entries are append-only through the application and depend on host filesystem integrity.
+- **On-demand GitOps.** Reconciliation runs once per operator invocation and does no pruning. The CLI verifies commit identity. Review takes place outside the CLI.
+- **Terraform preview.** Offline simulation and mock tests are verified. The provider-backed preview still requires cluster schema discovery and remains unverified. Terraform has its own state and sits outside the request approval and audit workflow.
+- **Stage 5 is deferred.** Observability, alert testing, and scanned-image promotion approvals are future work. [Roadmap](ROADMAP.md)
 
 ## Guides
 
-- [Architecture](ARCHITECTURE.md) and [demo walkthrough](DEMO.md)
-- [Implementation roadmap](ROADMAP.md) and stage guides for [catalog security](STAGE1.md), [environment provisioning](STAGE2.md), [identity and GitOps](STAGE3.md), and [infrastructure automation](STAGE4.md)
-- [Technical presentation outline](PRESENTATION_OUTLINE.md) and [interview guide](INTERVIEW_GUIDE.md)
+[Stage 1 · Catalog security](STAGE1.md) · [Stage 2 · Provisioning](STAGE2.md) · [Stage 3 · Identity and GitOps](STAGE3.md) · [Stage 4 · Infrastructure automation](STAGE4.md)
+
+[Technical presentation outline](PRESENTATION_OUTLINE.md) · [Interview guide](INTERVIEW_GUIDE.md)
