@@ -1,6 +1,7 @@
 """Environment request data, policy, and infrastructure plans."""
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,6 +20,32 @@ class EnvironmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     service: Slug
     environment: Environment
+
+
+def request_namespace(service: str, request_id: str) -> str:
+    return f"pf-{service[:18].rstrip('-')}-{request_id}"
+
+
+def simulate_plan(record: dict) -> dict:
+    try:
+        request = EnvironmentRequest(service=record["service"], environment=record["environment"])
+        request_id = record["id"]
+        valid_identity = (
+            str(UUID(request_id)) == request_id
+            and record["namespace"] == request_namespace(request.service, request_id)
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ValueError("Invalid environment request for infrastructure planning") from error
+    if not valid_identity:
+        raise ValueError("Invalid infrastructure request identity or namespace")
+    if request.environment == "production":
+        raise ValueError("Infrastructure simulation supports development and staging only")
+    return {
+        "mode": "simulation",
+        "request_id": request_id,
+        "environment": request.environment,
+        "manifests": manifests(record),
+    }
 
 
 def manifests(record: dict) -> dict[str, dict]:

@@ -1,33 +1,10 @@
 terraform {
+  required_version = ">= 1.6, < 2.0"
+
   required_providers {
     kubernetes = {
       source = "hashicorp/kubernetes"
     }
-  }
-}
-
-variable "plan_json" {
-  type        = string
-  description = "JSON produced by the PlatformForge offline planner."
-
-  validation {
-    condition = try(
-      contains(["development", "staging"], jsondecode(var.plan_json).environment) &&
-      can(regex("^pf-[a-z0-9-]+-[a-f0-9-]{36}$", jsondecode(var.plan_json).manifests.namespace.metadata.name)),
-      false
-    )
-    error_message = "Use a generated development or staging plan for a PlatformForge namespace."
-  }
-}
-
-locals {
-  manifests = jsondecode(var.plan_json).manifests
-  kinds = {
-    quota   = "ResourceQuota"
-    limits  = "LimitRange"
-    account = "ServiceAccount"
-    role    = "Role"
-    binding = "RoleBinding"
   }
 }
 
@@ -36,25 +13,15 @@ resource "kubernetes_manifest" "namespace" {
 
   lifecycle {
     precondition {
-      condition     = local.manifests.namespace.kind == "Namespace" && local.manifests.namespace.apiVersion == "v1"
-      error_message = "Expected a core Namespace manifest."
+      condition     = local.valid_plan
+      error_message = "Use an unmodified PlatformForge development or staging plan with request-owned resources and the standard quota, Pod Security, and RBAC policy."
     }
   }
 }
 
 resource "kubernetes_manifest" "resources" {
-  for_each = local.kinds
+  for_each = toset(["quota", "limits", "account", "role", "binding"])
   manifest = local.manifests[each.key]
 
   depends_on = [kubernetes_manifest.namespace]
-
-  lifecycle {
-    precondition {
-      condition = (
-        local.manifests[each.key].kind == each.value &&
-        local.manifests[each.key].metadata.namespace == local.manifests.namespace.metadata.name
-      )
-      error_message = "Expected a generated namespaced manifest for this environment."
-    }
-  }
 }

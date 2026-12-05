@@ -75,3 +75,9 @@ See the [Stage 2 guide](STAGE2.md) for the API walkthrough, operator commands, T
 ## Stage 3 identity and GitOps
 
 The environment workflow uses team-scoped bearer principals for requests, approvals, audit access, and operator actions. A local GitOps CLI previews quota drift against a reviewed commit and can reconcile the named quota in an already provisioned namespace with explicit execution and a scoped Kubernetes credential. See the permissions, usage, and live verification checklist in [STAGE3.md](STAGE3.md).
+
+## Stage 4 infrastructure automation
+
+Use the environment operator's `simulate` command to preview a development or staging request without contacting Kubernetes. The JSON is labeled `"mode": "simulation"` and is deterministic for a given request and policy. The Terraform configuration accepts these simulations and the existing API and CLI JSON plan exports. Its reusable module enforces PlatformForge namespace ownership, environment quotas, restricted Pod Security, and read-only namespaced RBAC.
+
+CI checks Terraform formatting, initializes the locked provider without a remote backend, validates the configuration, and runs mock-provider plan tests. See [STAGE4.md](STAGE4.md) for commands, sanitized examples, and the separate provider-backed preview.

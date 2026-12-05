@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from .environments import request_namespace
+
 
 class RequestError(Exception):
     def __init__(self, status: int, message: str):
@@ -99,7 +101,7 @@ class Store:
                 raise RequestError(409, "Idempotency key already used for a different request")
             return dict(existing)
         request_id = str(uuid4())
-        namespace = f"pf-{service[:18].rstrip('-')}-{request_id}"
+        namespace = request_namespace(service, request_id)
         db.execute(
             "INSERT INTO requests (id, namespace, service, owner, environment, requester, request_key, status) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')",

@@ -1,0 +1,138 @@
+{
+  "environment": "development",
+  "manifests": {
+    "account": {
+      "apiVersion": "v1",
+      "automountServiceAccountToken": false,
+      "kind": "ServiceAccount",
+      "metadata": {
+        "annotations": {
+          "platformforge.io/request-id": "00000000-0000-4000-8000-000000000001"
+        },
+        "name": "platformforge",
+        "namespace": "pf-example-00000000-0000-4000-8000-000000000001"
+      }
+    },
+    "binding": {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "metadata": {
+        "annotations": {
+          "platformforge.io/request-id": "00000000-0000-4000-8000-000000000001"
+        },
+        "name": "platformforge",
+        "namespace": "pf-example-00000000-0000-4000-8000-000000000001"
+      },
+      "roleRef": {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": "platformforge"
+      },
+      "subjects": [
+        {
+          "kind": "ServiceAccount",
+          "name": "platformforge",
+          "namespace": "pf-example-00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    },
+    "limits": {
+      "apiVersion": "v1",
+      "kind": "LimitRange",
+      "metadata": {
+        "annotations": {
+          "platformforge.io/request-id": "00000000-0000-4000-8000-000000000001"
+        },
+        "name": "platformforge",
+        "namespace": "pf-example-00000000-0000-4000-8000-000000000001"
+      },
+      "spec": {
+        "limits": [
+          {
+            "default": {
+              "cpu": "250m",
+              "memory": "256Mi"
+            },
+            "defaultRequest": {
+              "cpu": "100m",
+              "memory": "128Mi"
+            },
+            "max": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "min": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            },
+            "type": "Container"
+          }
+        ]
+      }
+    },
+    "namespace": {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "annotations": {
+          "platformforge.io/request-id": "00000000-0000-4000-8000-000000000001"
+        },
+        "labels": {
+          "pod-security.kubernetes.io/audit": "restricted",
+          "pod-security.kubernetes.io/enforce": "restricted",
+          "pod-security.kubernetes.io/warn": "restricted"
+        },
+        "name": "pf-example-00000000-0000-4000-8000-000000000001"
+      }
+    },
+    "quota": {
+      "apiVersion": "v1",
+      "kind": "ResourceQuota",
+      "metadata": {
+        "annotations": {
+          "platformforge.io/request-id": "00000000-0000-4000-8000-000000000001"
+        },
+        "name": "platformforge",
+        "namespace": "pf-example-00000000-0000-4000-8000-000000000001"
+      },
+      "spec": {
+        "hard": {
+          "limits.cpu": "1",
+          "limits.memory": "1Gi",
+          "pods": "5",
+          "requests.cpu": "1",
+          "requests.memory": "1Gi"
+        }
+      }
+    },
+    "role": {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "metadata": {
+        "annotations": {
+          "platformforge.io/request-id": "00000000-0000-4000-8000-000000000001"
+        },
+        "name": "platformforge",
+        "namespace": "pf-example-00000000-0000-4000-8000-000000000001"
+      },
+      "rules": [
+        {
+          "apiGroups": [
+            ""
+          ],
+          "resources": [
+            "pods",
+            "services"
+          ],
+          "verbs": [
+            "get",
+            "list",
+            "watch"
+          ]
+        }
+      ]
+    }
+  },
+  "mode": "simulation",
+  "request_id": "00000000-0000-4000-8000-000000000001"
+}
