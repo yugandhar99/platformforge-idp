@@ -33,6 +33,40 @@ jobs:
           python -m pip check
           python -m unittest discover -s tests -v
 
+  release-signatures:
+    name: Independent OpenSSL release verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.10'
+      - name: Require OpenSSL and exercise digest-bound signatures
+        run: |
+          openssl version
+          python -m pip --isolated install --require-hashes --only-binary=:all: -r requirements.txt
+          PYTHONPATH=tests python -m unittest test_release.ReleaseTests -v
+
+  observability:
+    name: Offline Prometheus and Compose verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Compose and provisioned rules
+        run: |
+          docker compose config -q
+          image=$(docker compose config --images | awk '/prom\/prometheus/ {print}')
+          docker run --rm --network none --volume "$PWD/deploy/observability:/rules:ro" \
+            --entrypoint /bin/promtool "$image" check config /rules/prometheus.yml
+          docker run --rm --network none --volume "$PWD/deploy/observability:/rules:ro" \
+            --entrypoint /bin/promtool "$image" test rules /rules/alerts.test.yml
+
   container:
     name: Alpine runtime tests and image scan
     runs-on: ubuntu-24.04
@@ -46,7 +80,10 @@ jobs:
         run: docker build --pull --no-cache --tag platformforge:stage1 .
       - name: Run Python tests in the runtime image
         run: |
-          docker run --rm --mount "type=bind,src=$PWD/tests,dst=/tests,readonly" \
+          docker run --rm --network none \
+            --mount "type=bind,src=$PWD/tests,dst=/tests,readonly" \
+            --mount "type=bind,src=$PWD/infra/terraform/examples,dst=/infra/terraform/examples,readonly" \
+            --mount "type=bind,src=$PWD/deploy/observability,dst=/deploy/observability,readonly" \
             platformforge:stage1 python -m unittest discover -s /tests -v
       - name: Check container startup and readiness
         run: scripts/smoke.sh platformforge:stage1

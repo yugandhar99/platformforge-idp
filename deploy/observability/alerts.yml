@@ -1,0 +1,36 @@
+groups:
+  - name: platformforge
+    rules:
+      - alert: PlatformForgeUnavailable
+        expr: (up{job="platformforge"} == 0) or (platformforge_ready{job="platformforge"} == 0) or absent(up{job="platformforge"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: PlatformForge scrape or readiness failed
+          runbook: STAGE5.md#platformforgeunavailable
+      - alert: PlatformForgeHTTPFailures
+        expr: sum(increase(platformforge_http_server_errors_total{job="platformforge"}[5m])) >= 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: At least three HTTP 5xx responses in five minutes
+          runbook: STAGE5.md#platformforgehttpfailures
+      - alert: PlatformForgeSlowRequests
+        expr: histogram_quantile(0.95, sum by (le) (rate(platformforge_http_request_duration_seconds_bucket{job="platformforge",route=~"/api/.*"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: API p95 latency exceeds 500 ms
+          runbook: STAGE5.md#platformforgeslowrequests
+      - alert: PlatformForgeOperatorFailures
+        expr: |
+          sum(increase(platformforge_provisioning_outcomes_total{job="platformforge",outcome=~"failed|deletion_failed|cluster_verification_failed"}[10m])) >= 1
+          or sum(increase(platformforge_gitops_outcomes_total{job="platformforge",outcome=~"blocked|failed"}[10m])) >= 1
+        labels:
+          severity: warning
+        annotations:
+          summary: Provisioning or GitOps needs operator attention
+          runbook: STAGE5.md#platformforgeoperatorfailures

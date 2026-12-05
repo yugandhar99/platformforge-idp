@@ -1,16 +1,27 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import logging
+import os
+import sqlite3
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .catalog import SLUG_PATTERN, Service, load_catalog
 
 from .environment_api import initialize, router
 from .environment_store import RequestError
+
+from .telemetry import LOGGER, Metrics, RequestTelemetry
+
+# Emit only the JSON message and disable Uvicorn's raw URL access log.
+if not LOGGER.handlers:
+    LOGGER.addHandler(logging.StreamHandler())
+LOGGER.setLevel(logging.INFO)
+LOGGER.propagate = False
 
 CATALOG_PATH = Path(__file__).with_name("services.json")
 
@@ -26,6 +37,7 @@ def create_app(catalog_path: Path = CATALOG_PATH) -> FastAPI:
             app.state.catalog = None
             app.state.environment_store = None
 
+    logging.getLogger("uvicorn.access").disabled = True
     app = FastAPI(
         title="PlatformForge Service Catalog",
         version="0.1.0",
@@ -34,6 +46,17 @@ def create_app(catalog_path: Path = CATALOG_PATH) -> FastAPI:
         redoc_url=None,
     )
     app.state.catalog = None
+    metrics = Metrics()
+    app.add_middleware(RequestTelemetry, metrics=metrics,
+                       demo=os.environ.get("PLATFORMFORGE_DEMO_TELEMETRY") == "1")
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus(request: Request) -> Response:
+        try:
+            body = metrics.render(request.app)
+        except (sqlite3.Error, OSError):
+            return Response("Metrics unavailable\n", status_code=503, media_type="text/plain")
+        return Response(body, media_type="text/plain; version=0.0.4")
 
     def require_catalog(request: Request) -> dict[str, Service]:
         catalog = request.app.state.catalog

@@ -165,8 +165,8 @@ def reconcile_bound(store, client, record, actor, cluster_uid, expected_revision
             patch_quota(client, record, quota, desired["quota"])
             outcome = "applied"
         audit(outcome, drift=drift, blocked=blocked)
-    except (KubernetesError, RequestError, ValueError) as error:
-        audit("failed", reason=str(error))
+    except (KubernetesError, RequestError, ValueError):
+        audit("failed", reason="reconciliation_failed")
         raise
     return {"request_id": record["id"], "revision": revision, "mode": mode, "outcome": outcome,
             "drift": drift, "blocked": blocked, "desired_quota": desired["quota"]["spec"]["hard"]}

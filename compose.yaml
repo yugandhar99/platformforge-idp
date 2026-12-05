@@ -1,0 +1,59 @@
+name: platformforge-observability
+services:
+  api:
+    image: platformforge:stage5-local
+    build: .
+    ports: ["127.0.0.1:18080:8000"]
+    environment:
+      PLATFORMFORGE_DEMO_TELEMETRY: "1"
+      PLATFORMFORGE_ENV_DB: /run/platformforge/requests.db
+      PLATFORMFORGE_PRINCIPALS_FILE: /run/secrets/demo-principals
+    secrets: [demo-principals]
+    read_only: true
+    tmpfs:
+      - /run/platformforge:uid=10001,gid=10001,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  prometheus:
+    image: docker.io/prom/prometheus:v3.17.0-rc.0-distroless@sha256:da26584adac20ff4bfbff6a8ccc73f4baf7f5651ae02ab76a7dd391d244e3a3a
+    ports: ["127.0.0.1:19090:9090"]
+    command:
+      - --config.file=/etc/prometheus/platformforge/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=1d
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/platformforge/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/platformforge/alerts.yml:ro
+      - prometheus-distroless:/prometheus
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  grafana:
+    image: platformforge-grafana:13.3.2-local
+    build: ./deploy/observability/grafana
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: platformforge-admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PATHS_PLUGINS: /var/lib/grafana/platformforge-plugins
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/platformforge/dashboards/overview.json
+    secrets: [grafana-password]
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/platformforge/dashboards:ro
+      - grafana:/var/lib/grafana
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+secrets:
+  demo-principals:
+    file: ./.platformforge/observability/demo-principals.json
+  grafana-password:
+    file: ./.platformforge/observability/grafana-password
+volumes:
+  prometheus-distroless:
+  grafana:

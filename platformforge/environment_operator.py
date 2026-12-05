@@ -109,9 +109,9 @@ def _operate(store, client, request_id, actor, action, expected_cluster_uid, all
     try:
         if client.cluster_uid() != expected_cluster_uid:
             raise KubernetesError("Cluster UID does not match the explicitly selected cluster")
-    except KubernetesError as error:
+    except KubernetesError:
         with store.transaction(write=True) as db:
-            store.event(db, request_id, actor.id, "cluster_verification_failed", reason=str(error))
+            store.event(db, request_id, actor.id, "cluster_verification_failed", reason="cluster_verification_failed")
         raise
 
     name = record["namespace"]
@@ -147,10 +147,10 @@ def _operate(store, client, request_id, actor, action, expected_cluster_uid, all
             if not namespace["metadata"].get("deletionTimestamp"):
                 client.delete_namespace(name, uid)
             state = "deleted" if client.namespace(name) is None else "deleting"
-    except KubernetesError as error:
+    except KubernetesError:
         with store.transaction(write=True) as db:
             store.transition(db, request_id, actor.id, "failed" if applying else "deletion_failed",
-                             reason=str(error))
+                             reason="kubernetes_operation_failed")
         raise
     with store.transaction(write=True) as db:
         store.transition(db, request_id, actor.id, state)

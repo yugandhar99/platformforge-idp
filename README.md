@@ -87,11 +87,20 @@ The API runs without Kubernetes credentials. CI verifies source and build artifa
 | **Check policy offline** | Deterministic development and staging simulations render the same six resources as the lifecycle plan. Terraform validates exports against canonical manifests and tests policy with a mock provider. |
 | **Harden the runtime and CI** | The Alpine image uses a digest-pinned Python base, hash-locked wheels, and a non-root user. The smoke test drops capabilities and uses a read-only filesystem. CI has read-only repository permissions and disables persisted checkout credentials. |
 
+## Local observability
+
+A dedicated Compose stack runs the PlatformForge API, Prometheus, and Grafana on loopback. The provisioned dashboard shows request rate, HTTP error rate, p95 latency, readiness, and audited operator outcomes. A local traffic generator and controlled outage exercise the signals. [Stage 5 setup and runbooks](STAGE5.md)
+
+![Grafana dashboard with live metrics from the local API, showing the deliberate outage and recovery](docs/images/observability-dashboard.png)
+
+*Local lab capture. The short scrape outage and HTTP 422 responses were deliberately generated during verification.*
+
 ## Verification evidence
 
 | Check | Recorded result |
 | --- | --- |
 | **Python and container** | **30 tests passed** in the local venv and Alpine runtime image. The build and readiness smoke test passed. [Stage 4 verification](STAGE4.md#verification) |
+| **Local observability** | Prometheus scraped the API and Grafana rendered all six panels. The live outage alert fired and resolved. [Stage 5 verification](STAGE5.md#recorded-results) |
 | **Terraform policy** | **12 mock-provider plan tests passed**, along with formatting, backend-free initialization, and validation. [Terraform test suite](infra/terraform/tests) |
 | **GitHub Actions** | The Stage 4 merge passed source, container, and Terraform verification. [Successful run](https://github.com/yugandhar99/platformforge-idp/actions/runs/47457606991) · [Workflow](.github/workflows/verify.yml) |
 | **Live Stage 2 lifecycle** | A development environment was provisioned and cleaned up on disposable Kind as part of the recorded live walkthrough. [Stage 2 procedure](STAGE2.md#planning-provisioning-and-cleanup) · [Live walkthrough](DEMO.md#optional-live-kind-walkthrough) |
@@ -128,10 +137,10 @@ Continue with the [demo walkthrough](DEMO.md) to explore requests, offline plans
 - **Local lab scope.** The environment workflow uses static local identities and single-host SQLite. Audit entries are append-only through the application and depend on host filesystem integrity.
 - **On-demand GitOps.** Reconciliation runs once per operator invocation and does no pruning. The CLI verifies commit identity. Review takes place outside the CLI.
 - **Terraform preview.** Offline simulation and mock tests are verified. The provider-backed preview still requires cluster schema discovery and remains unverified. Terraform has its own state and sits outside the request approval and audit workflow.
-- **Stage 5 is deferred.** Observability, alert testing, and scanned-image promotion approvals are future work. [Roadmap](ROADMAP.md)
+- **Local monitoring and release controls.** The dashboard uses local demo traffic. Release decisions apply to the verified local Docker image digest. [Stage 5 scope and verification](STAGE5.md)
 
 ## Guides
 
-[Stage 1 · Catalog security](STAGE1.md) · [Stage 2 · Provisioning](STAGE2.md) · [Stage 3 · Identity and GitOps](STAGE3.md) · [Stage 4 · Infrastructure automation](STAGE4.md)
+[Stage 1 · Catalog security](STAGE1.md) · [Stage 2 · Provisioning](STAGE2.md) · [Stage 3 · Identity and GitOps](STAGE3.md) · [Stage 4 · Infrastructure automation](STAGE4.md) · [Stage 5 · Observability and release controls](STAGE5.md)
 
 [Technical presentation outline](PRESENTATION_OUTLINE.md) · [Interview guide](INTERVIEW_GUIDE.md)

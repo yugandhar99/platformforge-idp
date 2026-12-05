@@ -1,0 +1,68 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="platformforge",instance="api:8000"}'
+        values: '1 1 0 0 0 1 1'
+      - series: 'platformforge_ready{job="platformforge",instance="api:8000"}'
+        values: '1 1 _ _ _ 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PlatformForgeUnavailable
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PlatformForgeUnavailable
+        exp_alerts:
+          - exp_labels: {job: platformforge, instance: 'api:8000', severity: critical}
+            exp_annotations:
+              summary: PlatformForge scrape or readiness failed
+              runbook: STAGE5.md#platformforgeunavailable
+      - eval_time: 6m
+        alertname: PlatformForgeUnavailable
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'platformforge_http_server_errors_total{job="platformforge"}'
+        values: '0 0 0 0 6 6 6 6 6 6 6 6'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PlatformForgeHTTPFailures
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: At least three HTTP 5xx responses in five minutes
+              runbook: STAGE5.md#platformforgehttpfailures
+      - eval_time: 11m
+        alertname: PlatformForgeHTTPFailures
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'platformforge_http_request_duration_seconds_bucket{job="platformforge",route="/api/v1/services",le="0.5"}'
+        values: '0+0x12'
+      - series: 'platformforge_http_request_duration_seconds_bucket{job="platformforge",route="/api/v1/services",le="1"}'
+        values: '0+10x12'
+      - series: 'platformforge_http_request_duration_seconds_bucket{job="platformforge",route="/api/v1/services",le="+Inf"}'
+        values: '0+10x12'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: PlatformForgeSlowRequests
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: API p95 latency exceeds 500 ms
+              runbook: STAGE5.md#platformforgeslowrequests
+  - interval: 1m
+    input_series:
+      - series: 'platformforge_gitops_outcomes_total{job="platformforge",outcome="blocked"}'
+        values: '0 0 0 2 2 2'
+      - series: 'platformforge_provisioning_outcomes_total{job="platformforge",outcome="failed"}'
+        values: '0 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PlatformForgeOperatorFailures
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Provisioning or GitOps needs operator attention
+              runbook: STAGE5.md#platformforgeoperatorfailures

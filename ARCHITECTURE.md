@@ -68,3 +68,9 @@ Preview reads live state and records `drift`, `noop`, or `blocked`. Ownership, n
 - **Provider-backed preview.** The Kubernetes provider requires an explicit local configuration and context. Even with refresh disabled it contacts the cluster for schema discovery. This path remains unverified and uses separate Terraform state and namespaces. Application approvals and lifecycle audit apply to the operator path.
 
 See the [Stage 2](STAGE2.md), [Stage 3](STAGE3.md), and [Stage 4](STAGE4.md) guides for operating details.
+
+## Observability and local release decisions
+
+Prometheus scrapes the API over the Compose project bridge and Grafana queries Prometheus over that same bridge. The API exposes bounded HTTP counts, 5xx responses, latency and readiness, and reads committed lifecycle and GitOps audit events for aggregate outcome counters. Each HTTP response carries a generated correlation ID shared with its sanitized JSON log event. The browser, Prometheus and API endpoints publish loopback-only ports in the local stack.
+
+The local release CLI uses the existing bearer identities and catalog team scope. The requester, production approver and operator record separate decisions in a private SQLite audit history. A separate verifier runs the runtime suite, smoke check and Trivy gate against the exact local Docker image digest, then signs the report hashes. The decision CLI verifies the signature and exact digest before approval and release. See the [Stage 5 guide](STAGE5.md).
