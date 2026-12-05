@@ -88,11 +88,13 @@ class Store:
         )]
         return response
 
-    def submit(self, db, *, service, owner, environment, actor, key):
+    def submit(self, db, *, service, owner, environment, actor, key, teams=None):
         existing = db.execute(
             "SELECT * FROM requests WHERE requester = ? AND request_key = ?", (actor, key),
         ).fetchone()
         if existing is not None:
+            if teams is not None and existing["owner"] not in teams:
+                raise RequestError(404, "Environment request not found")
             if (existing["service"], existing["environment"]) != (service, environment):
                 raise RequestError(409, "Idempotency key already used for a different request")
             return dict(existing)

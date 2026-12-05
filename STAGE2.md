@@ -4,7 +4,7 @@ PlatformForge extends the service catalog with team-scoped environment requests.
 
 ## Run the local API
 
-Use the Python environment from the README. Bind Uvicorn to loopback, use a private directory on the WSL Linux filesystem, and keep the default catalog-only mode when the Stage 2 settings are absent. The following setup creates three local demo identities for the `platform` team. Each authorization file contains a separate random token, and the server configuration contains only its SHA-256 digest. Use separate identities held by distinct people when exercising approval separation beyond a demo.
+Use the Python environment from the README. Bind Uvicorn to loopback, use a private directory on the WSL Linux filesystem, and keep the default catalog-only mode when the Stage 2 settings are absent. The following setup creates four local demo identities for the `platform` team. Each authorization file contains a separate random token, and the server configuration contains only its SHA-256 digest. Use separate identities held by distinct people when exercising approval separation beyond a demo.
 
 ```bash
 umask 077
@@ -17,7 +17,10 @@ from pathlib import Path
 
 directory = Path(".platformforge")
 principals = []
-for actor, role in (("requester", "requester"), ("reviewer", "approver"), ("release", "production-approver")):
+for actor, role in (
+    ("requester", "requester"), ("reviewer", "approver"),
+    ("release", "production-approver"), ("operator", "operator"),
+):
     token = secrets.token_urlsafe(32)
     with (directory / f"{actor}.header").open("x") as header:
         header.write(f"Authorization: Bearer {token}\n")
@@ -54,11 +57,11 @@ Development and staging require one team approver. Production requires at least 
 
 ## Planning, provisioning, and cleanup
 
-Run the offline CLI plan with the request UUID from the API. The plan includes the namespace, environment-specific ResourceQuota, LimitRange defaults and per-container bounds, and a namespace-scoped service account with token automount disabled. Its Role permits only reading Pods and Services in that namespace. The namespace labels enforce the restricted Pod Security Standard.
+Export the same `PLATFORMFORGE_PRINCIPALS_FILE` in the operator shell. See [STAGE3.md](STAGE3.md) for roles and permissions. Run the offline CLI plan with the request UUID from the API. The plan includes the namespace, environment-specific ResourceQuota, LimitRange defaults and per-container bounds, and a namespace-scoped service account with token automount disabled. Its Role permits only reading Pods and Services in that namespace. The namespace labels enforce the restricted Pod Security Standard.
 
 ```bash
 python -m platformforge.environment_operator --db .platformforge/requests.db \
-  plan "$request_id" > .platformforge/plan.json
+  --authorization-file .platformforge/requester.header plan "$request_id" > .platformforge/plan.json
 ```
 
 After explicit authorization, an operator can use an existing disposable kind cluster. Set `local_context` to the intended context and verify it before obtaining its `kube-system` namespace UID. The operator needs permission to read and manage namespaces and to create or patch the five namespaced resource types in the plan, including normal Kubernetes RBAC binding checks. Run with a trusted local kubeconfig. The API process needs no kubeconfig or Kubernetes permissions.
@@ -67,14 +70,16 @@ After explicit authorization, an operator can use an existing disposable kind cl
 export KUBECONFIG="$PWD/artifacts/platformforge/kubeconfig"
 local_context=kind-platformforge-lab
 cluster_uid=$(kubectl --context="$local_context" get namespace kube-system -o jsonpath='{.metadata.uid}')
-python -m platformforge.environment_operator --db .platformforge/requests.db apply "$request_id" \
+python -m platformforge.environment_operator --db .platformforge/requests.db \
+  --authorization-file .platformforge/operator.header apply "$request_id" \
   --context "$local_context" --cluster-uid "$cluster_uid" --execute
 ```
 
 A successful apply records `provisioned`. On a partial failure the audit log records `failed` and a sanitized reason. Rerun the authorized apply to reconcile the same namespace, or explicitly authorize cleanup. The operator binds the request to the cluster UID, verifies the namespace's ownership annotation and recorded UID, and submits deletion with a Kubernetes UID precondition.
 
 ```bash
-python -m platformforge.environment_operator --db .platformforge/requests.db delete "$request_id" \
+python -m platformforge.environment_operator --db .platformforge/requests.db \
+  --authorization-file .platformforge/operator.header delete "$request_id" \
   --context "$local_context" --cluster-uid "$cluster_uid" --execute
 ```
 

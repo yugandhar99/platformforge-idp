@@ -71,3 +71,7 @@ See the [implementation roadmap](ROADMAP.md) for later stages.
 Development teams can request development, staging, or production environments for catalog services they own. Requests and approvals persist in SQLite. Teams can review an offline infrastructure plan before an authorized operator provisions the namespace, quota, limits, and read-only ServiceAccount permissions. Production provisioning is disabled by default. The API runs without Kubernetes credentials, and the Stage 1 catalog and health checks remain available in catalog-only mode.
 
 See the [Stage 2 guide](STAGE2.md) for the API walkthrough, operator commands, Terraform template, and live integration test.
+
+## Stage 3 identity and GitOps
+
+The environment workflow uses team-scoped bearer principals for requests, approvals, audit access, and operator actions. A local GitOps CLI previews quota drift against a reviewed commit and can reconcile the named quota in an already provisioned namespace with explicit execution and a scoped Kubernetes credential. See the permissions, usage, and live verification checklist in [STAGE3.md](STAGE3.md).
