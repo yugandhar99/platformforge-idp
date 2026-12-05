@@ -87,12 +87,7 @@ Deletion removes the namespace and its contents. If the result is `deleting`, re
 
 ## Terraform template
 
-The root template under `infra/terraform` accepts an exported development or staging plan and uses the reusable environment module. Run `terraform -chdir=infra/terraform init -backend=false` and `terraform -chdir=infra/terraform validate` to check the configuration without a cluster. The Kubernetes provider needs an existing kind cluster for schema discovery during Terraform plan. The offline PlatformForge planner works without one.
-
-```bash
-terraform -chdir=infra/terraform plan \
-  -var="plan_file=$PWD/.platformforge/plan.json" -var="kube_context=$local_context" -var="kubeconfig_path=$KUBECONFIG"
-```
+The root template under `infra/terraform` accepts an exported development or staging plan and uses the reusable environment module. See [STAGE4.md](STAGE4.md) for current policy, offline checks, and preview commands. Run `terraform -chdir=infra/terraform init -backend=false` and `terraform -chdir=infra/terraform validate` to check the configuration without a cluster. The Kubernetes provider needs an existing kind cluster for schema discovery during Terraform plan. The offline PlatformForge planner works without one.
 
 The Terraform template is a separate local infrastructure path. Keep its state separate from CLI-managed environments and use unique namespaces. Terraform operations do not update the API lifecycle or audit log. Keep local state and generated plans private. Any Terraform apply or destroy requires explicit authorization.
 

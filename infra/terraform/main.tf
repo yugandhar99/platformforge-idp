@@ -11,7 +11,12 @@ terraform {
 
 variable "kubeconfig_path" {
   type        = string
-  description = "Explicit path to the intended Kubernetes kubeconfig."
+  description = "Explicit path to the trusted local Kubernetes kubeconfig."
+
+  validation {
+    condition     = try(fileexists(pathexpand(var.kubeconfig_path)), false)
+    error_message = "Provide an explicit path to an existing local kubeconfig."
+  }
 }
 
 variable "kube_context" {
@@ -27,6 +32,11 @@ variable "kube_context" {
 variable "plan_file" {
   type        = string
   description = "Path to the JSON plan exported by PlatformForge."
+
+  validation {
+    condition     = can(jsondecode(file(var.plan_file)))
+    error_message = "Provide a readable PlatformForge plan JSON file."
+  }
 }
 
 provider "kubernetes" {
@@ -36,5 +46,5 @@ provider "kubernetes" {
 
 module "environment" {
   source    = "./modules/environment"
-  plan_json = file(var.plan_file)
+  plan_json = try(file(var.plan_file), "{}")
 }

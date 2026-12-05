@@ -1,4 +1,4 @@
-name: Stage 1 verification
+name: PlatformForge verification
 
 on:
   pull_request:
@@ -56,3 +56,33 @@ jobs:
           scripts/install-trivy.sh "$RUNNER_TEMP/platformforge-bin"
           "$RUNNER_TEMP/platformforge-bin/trivy" image --image-src docker --scanners vuln \
             --severity HIGH,CRITICAL --exit-code 1 --timeout 5m platformforge:stage1
+
+  terraform:
+    name: Terraform validation and offline policy plans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install verified Terraform CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=terraform_1.17.2_linux_amd64.zip
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 \
+            "https://releases.hashicorp.com/terraform/1.17.2/$archive" -o "$archive"
+          printf '%s  %s\n' e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b "$archive" \
+            | sha256sum --check --strict
+          unzip -q "$archive" terraform -d "$RUNNER_TEMP/platformforge-terraform"
+          echo "$RUNNER_TEMP/platformforge-terraform" >> "$GITHUB_PATH"
+      - name: Check format and validate without a backend
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -lockfile=readonly -input=false
+          terraform validate -no-color
+      - name: Run mock-provider plan tests
+        working-directory: infra/terraform
+        run: terraform test -no-color

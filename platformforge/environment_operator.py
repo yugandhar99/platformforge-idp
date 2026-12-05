@@ -4,13 +4,14 @@ import argparse
 import fcntl
 import json
 import os
+import sqlite3
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
 from .environment_store import RequestError, Store
-from .environments import OWNER_ANNOTATION, manifests
+from .environments import OWNER_ANNOTATION, manifests, simulate_plan
 from .identity import authenticate_token, load_principals, require_permission, team_access
 
 
@@ -179,24 +180,32 @@ def main():
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--authorization-file", type=Path, required=True,
                         help="File containing an Authorization: Bearer header")
-    parser.add_argument("action", choices=("plan", "apply", "delete"))
+    parser.add_argument("action", choices=("plan", "simulate", "apply", "delete"))
     parser.add_argument("request_id", type=UUID)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--context")
     parser.add_argument("--cluster-uid", type=UUID)
     args = parser.parse_args()
+    if args.action == "simulate" and (args.execute or args.context or args.cluster_uid):
+        parser.error("Simulation accepts no execution or cluster options")
     store = Store(args.db)
     request_id = str(args.request_id)
     try:
         actor = operator_identity(args.authorization_file)
-        require_permission(actor, args.action)
+        require_permission(actor, "plan" if args.action == "simulate" else args.action)
         if not args.db.is_file():
             parser.error("The request database must already exist")
-        if args.action == "plan":
-            with store.transaction() as db:
-                record = store.get(db, request_id)
-                team_access(record, actor)
-            print(json.dumps({"environment": record["environment"], "manifests": manifests(record)}, indent=2))
+        if args.action in ("plan", "simulate"):
+            try:
+                with store.transaction() as db:
+                    record = store.get(db, request_id)
+                    team_access(record, actor)
+            except sqlite3.Error:
+                parser.exit(1, "Cannot read the environment request database\n")
+            if args.action == "simulate":
+                print(json.dumps(simulate_plan(record), indent=2, sort_keys=True))
+            else:
+                print(json.dumps({"environment": record["environment"], "manifests": manifests(record)}, indent=2))
             return
         if not (args.execute and args.context and args.cluster_uid):
             parser.error("Changes require --execute, --context, and --cluster-uid")
