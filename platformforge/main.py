@@ -5,8 +5,12 @@ from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
+from fastapi.responses import JSONResponse
 
 from .catalog import SLUG_PATTERN, Service, load_catalog
+
+from .environment_api import initialize, router
+from .environment_store import RequestError
 
 CATALOG_PATH = Path(__file__).with_name("services.json")
 
@@ -16,9 +20,11 @@ def create_app(catalog_path: Path = CATALOG_PATH) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.catalog = load_catalog(catalog_path)
         try:
+            initialize(app)
             yield
         finally:
             app.state.catalog = None
+            app.state.environment_store = None
 
     app = FastAPI(
         title="PlatformForge Service Catalog",
@@ -67,6 +73,11 @@ def create_app(catalog_path: Path = CATALOG_PATH) -> FastAPI:
             raise HTTPException(status_code=404, detail="Service not found")
         return service
 
+    @app.exception_handler(RequestError)
+    async def request_error(request: Request, error: RequestError) -> JSONResponse:
+        return JSONResponse(status_code=error.status, content={"detail": str(error)})
+
+    app.include_router(router)
     return app
 
 

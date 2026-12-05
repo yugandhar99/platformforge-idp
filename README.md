@@ -2,7 +2,7 @@
 
 Enterprise Self-Service Cloud & DevSecOps Platform
 
-PlatformForge starts with a read-only service catalog for discovering internal services and their owning teams. The Stage 1 catalog is example data committed in `platformforge/services.json`. Changing a record follows normal code review and takes effect on restart. The API is intended for loopback development and isolated testing at this stage. Authentication and infrastructure automation are future milestones.
+PlatformForge starts with a read-only service catalog for discovering internal services and their owning teams. The Stage 1 catalog is example data committed in `platformforge/services.json`. Changing a record follows normal code review and takes effect on restart. The API is intended for loopback development and isolated testing at this stage. Stage 2 adds an opt-in local workflow for requesting, approving, and provisioning Kubernetes environments.
 
 ## Architecture
 
@@ -65,3 +65,9 @@ On December 4, 2026, the Alpine candidate built on Ubuntu, passed the container 
 All five local Python unit tests passed, and the source dependency scan reported zero vulnerabilities. The [Stage 1 verification record](STAGE1.md) lists the scan evidence and the checks still pending for the promoted recipe.
 
 See the [implementation roadmap](ROADMAP.md) for later stages.
+
+## Stage 2 environment provisioning
+
+Development teams can request development, staging, or production environments for catalog services they own. Requests and approvals persist in SQLite. Teams can review an offline infrastructure plan before an authorized operator provisions the namespace, quota, limits, and read-only ServiceAccount permissions. Production provisioning is disabled by default. The API runs without Kubernetes credentials, and the Stage 1 catalog and health checks remain available in catalog-only mode.
+
+See the [Stage 2 guide](STAGE2.md) for the API walkthrough, operator commands, Terraform template, and live integration test.
