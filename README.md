@@ -1,4 +1,4 @@
-# PlatformForge — Self-Service Kubernetes Infrastructure & Gi tOps
+# PlatformForge — Self-Service Kubernetes Infrastructure & GitOps
 
 PlatformForge turns a service catalog entry into an approved, auditable Kubernetes environment request while keeping cluster credentials with the operator.
 
