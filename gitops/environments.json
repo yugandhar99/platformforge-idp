@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "targets": [ 
+  "targets": [
     {
       "service": "platform-catalog",
       "environment": "development",
