@@ -1,4 +1,4 @@
-rule_files: [alerts.yml] 
+rule_files: [alerts.yml]
 evaluation_interval: 1m
 tests:
   - interval: 1m
