@@ -1,4 +1,4 @@
-name: PlatformForge verification
+name: PlatformForge verification 
 
 on:
   pull_request:
